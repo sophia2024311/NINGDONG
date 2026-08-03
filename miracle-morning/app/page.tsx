@@ -44,7 +44,7 @@ export default function HomePage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
-      <h1 className="mb-1 text-2xl font-bold text-neutral-900">미라클모닝</h1>
+      <h1 className="mb-1 text-2xl font-bold text-neutral-900">NINGDONG</h1>
       <p className="mb-8 text-sm text-neutral-500">본인 이름을 선택해주세요</p>
 
       {!selected ? (
