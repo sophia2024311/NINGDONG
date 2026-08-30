@@ -54,13 +54,17 @@ export function getWeekResult(
   rest: RestInfo | null,
   weekStart: string
 ): { result: WeekResult; count: number } {
+  // 사진이 성공 기준(3장) 이상이면 휴식 설정을 무시하고 자동으로 성공 처리
+  if (photoCount >= 3) {
+    return { result: '성공', count: photoCount }
+  }
   if (rest?.short_rest_week_start === weekStart) {
     return { result: '휴식', count: 0 }
   }
   if (isLongResting(rest, weekStart)) {
     return { result: '휴식', count: 0 }
   }
-  return { result: photoCount >= 3 ? '성공' : '실패', count: photoCount }
+  return { result: '실패', count: photoCount }
 }
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토']
