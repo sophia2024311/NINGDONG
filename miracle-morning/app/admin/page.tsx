@@ -5,6 +5,13 @@ import { getMonday, addWeeks, getWeekResult, generateSummaryText, formatWeekLabe
 type Member = { id: string; name: string; phone_last4: string; is_active: boolean }
 type Checkin = { member_id: string; week_start: string }
 type RestStatus = RestInfo & { member_id: string }
+type WeekPhoto = {
+  id: string
+  member_name: string
+  photo_url: string
+  storage_path: string | null
+  source: 'live' | 'archive'
+}
 export default function AdminPage() {
   const supabase = createClient()
   const [loggedIn, setLoggedIn] = useState(false)
@@ -31,8 +38,9 @@ export default function AdminPage() {
   const [weekOffset, setWeekOffset] = useState(0) // 0 = 이번주, 음수 = 지난주들
   const [copied, setCopied] = useState(false)
   const [showPhotos, setShowPhotos] = useState(false)
-  const [weekPhotos, setWeekPhotos] = useState<{ member_name: string; photo_url: string }[]>([])
+  const [weekPhotos, setWeekPhotos] = useState<WeekPhoto[]>([])
   const [loadingPhotos, setLoadingPhotos] = useState(false)
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null)
   const thisMonday = getMonday(new Date())
   const viewedWeek = addWeeks(thisMonday, weekOffset)
   async function loadMembers() {
@@ -69,20 +77,49 @@ export default function AdminPage() {
     setLoadingPhotos(true)
     const nameById = new Map(members.map((m) => [m.id, m.name]))
     const [{ data: liveRows }, { data: archivedRows }] = await Promise.all([
-      supabase.from('checkins').select('member_id, photo_url').eq('week_start', viewedWeek),
-      supabase.from('archive_photos').select('member_name, photo_url').eq('week_start', viewedWeek),
+      supabase.from('checkins').select('id, member_id, photo_url, storage_path').eq('week_start', viewedWeek),
+      supabase.from('archive_photos').select('id, member_name, photo_url, storage_path').eq('week_start', viewedWeek),
     ])
-    const fromLive = (liveRows ?? []).map((r) => ({
+    const fromLive: WeekPhoto[] = (liveRows ?? []).map((r) => ({
+      id: r.id,
       member_name: nameById.get(r.member_id) ?? '알 수 없음',
       photo_url: r.photo_url,
+      storage_path: r.storage_path ?? null,
+      source: 'live',
     }))
-    const fromArchive = (archivedRows ?? []).map((r) => ({ member_name: r.member_name, photo_url: r.photo_url }))
+    const fromArchive: WeekPhoto[] = (archivedRows ?? []).map((r) => ({
+      id: r.id,
+      member_name: r.member_name,
+      photo_url: r.photo_url,
+      storage_path: r.storage_path ?? null,
+      source: 'archive',
+    }))
     setWeekPhotos([...fromLive, ...fromArchive])
     setLoadingPhotos(false)
   }
   useEffect(() => {
     if (showPhotos) loadWeekPhotos()
   }, [showPhotos, viewedWeek])
+  async function handleDeletePhoto(photo: WeekPhoto) {
+    if (!confirm('이 사진을 삭제할까요? 되돌릴 수 없어요.')) return
+    setDeletingPhotoId(photo.id)
+    try {
+      const res = await fetch('/api/admin/checkin-photo', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: photo.id, source: photo.source, storage_path: photo.storage_path }),
+      })
+      if (res.ok) {
+        setWeekPhotos((prev) => prev.filter((p) => p.id !== photo.id))
+        loadWeeklyData() // 성공/실패 집계도 함께 갱신
+      } else {
+        const data = await res.json()
+        alert(data.error ?? '삭제에 실패했어요.')
+      }
+    } finally {
+      setDeletingPhotoId(null)
+    }
+  }
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
     setLoginError(null)
@@ -325,17 +362,26 @@ export default function AdminPage() {
               <p className="text-xs text-neutral-400">이 주차에 올라온 사진이 없어요.</p>
             ) : (
               <div className="grid grid-cols-3 gap-1.5">
-                {weekPhotos.map((p, i) => (
-                  <a key={i} href={p.photo_url} target="_blank" rel="noreferrer" className="relative block">
-                    <img
-                      src={p.photo_url}
-                      alt={p.member_name}
-                      className="aspect-square w-full rounded-md object-cover"
-                    />
-                    <span className="absolute bottom-0.5 left-0.5 rounded bg-black/60 px-1 text-[10px] text-white">
-                      {p.member_name}
-                    </span>
-                  </a>
+                {weekPhotos.map((p) => (
+                  <div key={p.id} className="relative">
+                    <a href={p.photo_url} target="_blank" rel="noreferrer" className="relative block">
+                      <img
+                        src={p.photo_url}
+                        alt={p.member_name}
+                        className="aspect-square w-full rounded-md object-cover"
+                      />
+                      <span className="absolute bottom-0.5 left-0.5 rounded bg-black/60 px-1 text-[10px] text-white">
+                        {p.member_name}
+                      </span>
+                    </a>
+                    <button
+                      onClick={() => handleDeletePhoto(p)}
+                      disabled={deletingPhotoId === p.id}
+                      className="absolute right-0.5 top-0.5 rounded-full bg-red-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white disabled:opacity-50"
+                    >
+                      {deletingPhotoId === p.id ? '삭제 중' : '삭제'}
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
