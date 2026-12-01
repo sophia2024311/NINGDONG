@@ -52,11 +52,15 @@ function isLongResting(rest: RestInfo | null, weekStart: string): boolean {
 export function getWeekResult(
   photoCount: number,
   rest: RestInfo | null,
-  weekStart: string
+  weekStart: string,
+  forcedRestWeeks: readonly string[] = [] // 관리자가 휴식으로 지정한 주차(rest_weeks)
 ): { result: WeekResult; count: number } {
   // 사진이 성공 기준(3장) 이상이면 휴식 설정을 무시하고 자동으로 성공 처리
   if (photoCount >= 3) {
     return { result: '성공', count: photoCount }
+  }
+  if (forcedRestWeeks.includes(weekStart)) {
+    return { result: '휴식', count: 0 }
   }
   if (rest?.short_rest_week_start === weekStart) {
     return { result: '휴식', count: 0 }
