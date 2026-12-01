@@ -38,6 +38,7 @@ export default function AdminPage() {
   const [restStatuses, setRestStatuses] = useState<RestStatus[]>([])
   const [archivePhotos, setArchivePhotos] = useState<Checkin[]>([])
   const [fines, setFines] = useState<FineRow[]>([])
+  const [restWeekRows, setRestWeekRows] = useState<{ member_id: string; week_start: string }[]>([])
   const [weekOffset, setWeekOffset] = useState(0) // 0 = 이번주, 음수 = 지난주들
   const [copied, setCopied] = useState(false)
   const [showPhotos, setShowPhotos] = useState(false)
@@ -63,18 +64,20 @@ export default function AdminPage() {
     }
   }
   async function loadWeeklyData() {
-    const [{ data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }] = await Promise.all([
+    const [{ data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }, { data: restWeekData }] = await Promise.all([
       supabase.from('checkins').select('member_id, week_start'),
       supabase
         .from('rest_status')
         .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
       supabase.from('archive_photos').select('member_id, week_start'),
       supabase.from('week_fines').select('member_id, week_start, paid, marked_by'),
+      supabase.from('rest_weeks').select('member_id, week_start'),
     ])
     setCheckins(checkinData ?? [])
     setRestStatuses((restData as RestStatus[]) ?? [])
     setArchivePhotos(archiveData ?? [])
     setFines((fineData as FineRow[]) ?? [])
+    setRestWeekRows(restWeekData ?? [])
   }
   useEffect(() => {
     loadMembers()
@@ -273,6 +276,9 @@ export default function AdminPage() {
     }
     return map
   }
+  function restWeeksFor(memberId: string) {
+    return restWeekRows.filter((r) => r.member_id === memberId).map((r) => r.week_start)
+  }
   function finesMapFor(memberId: string) {
     return Object.fromEntries(
       fines.filter((f) => f.member_id === memberId).map((f) => [f.week_start, f])
@@ -283,7 +289,7 @@ export default function AdminPage() {
     .filter((m) => m.is_active)
     .map((m) => {
       const rest = restStatuses.find((r) => r.member_id === m.id) ?? null
-      const { result, count } = getWeekResult(photoCount(m.id, viewedWeek), rest, viewedWeek)
+      const { result, count } = getWeekResult(photoCount(m.id, viewedWeek), rest, viewedWeek, restWeeksFor(m.id))
       return { id: m.id, nickname: m.name, result: result as WeekResult, count }
     })
   function copyWeek() {
@@ -525,6 +531,7 @@ export default function AdminPage() {
                   joinedAt={m.created_at}
                   photoCountByWeek={photoCountMapFor(m.id)}
                   rest={rest}
+                  restWeeks={restWeeksFor(m.id)}
                   fines={finesMapFor(m.id)}
                   onChanged={loadWeeklyData}
                 />
