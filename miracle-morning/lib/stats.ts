@@ -28,7 +28,8 @@ export function calcMemberPeriodStats(
   photoCountByWeek: Record<string, number>,
   rest: RestInfo | null,
   periodStart: string,
-  periodEnd: string
+  periodEnd: string,
+  forcedRestWeeks: readonly string[] = []
 ): MemberPeriodStats {
   const mondays = getMondaysInRange(periodStart, periodEnd)
   let success = 0
@@ -36,7 +37,7 @@ export function calcMemberPeriodStats(
   let rest_ = 0
 
   for (const monday of mondays) {
-    const { result } = getWeekResult(photoCountByWeek[monday] ?? 0, rest, monday)
+    const { result } = getWeekResult(photoCountByWeek[monday] ?? 0, rest, monday, forcedRestWeeks)
     if (result === '성공') success++
     else if (result === '실패') fail++
     else rest_++
