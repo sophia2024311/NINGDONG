@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import CheckinUpload from '@/components/CheckinUpload'
 import RestToggle from '@/components/RestToggle'
+import WeeklyHistory, { FineRow } from '@/components/WeeklyHistory'
 import { getMonday, getWeekResult, generateSummaryText, formatWeekLabel, WeekResult, RestInfo } from '@/lib/week'
 
 type MemberPublic = { id: string; name: string }
@@ -15,10 +16,12 @@ export default function DashboardPage() {
   const router = useRouter()
   const supabase = createClient()
 
-  const [me, setMe] = useState<{ id: string; name: string } | null>(null)
+  const [me, setMe] = useState<{ id: string; name: string; created_at: string } | null>(null)
   const [members, setMembers] = useState<MemberPublic[]>([])
   const [checkins, setCheckins] = useState<Checkin[]>([])
   const [restStatuses, setRestStatuses] = useState<RestStatus[]>([])
+  const [archivePhotos, setArchivePhotos] = useState<Checkin[]>([]) // 3개월 정리로 옮겨진 사진
+  const [fines, setFines] = useState<FineRow[]>([])
   const [copied, setCopied] = useState(false)
 
   const thisMonday = getMonday(new Date())
@@ -32,17 +35,22 @@ export default function DashboardPage() {
     const meData = await meRes.json()
     setMe(meData.member)
 
-    const [{ data: memberData }, { data: checkinData }, { data: restData }] = await Promise.all([
-      supabase.from('members_public').select('id, name'),
-      supabase.from('checkins').select('member_id, week_start'),
-      supabase
-        .from('rest_status')
-        .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
-    ])
+    const [{ data: memberData }, { data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }] =
+      await Promise.all([
+        supabase.from('members_public').select('id, name'),
+        supabase.from('checkins').select('member_id, week_start'),
+        supabase
+          .from('rest_status')
+          .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
+        supabase.from('archive_photos').select('member_id, week_start').eq('member_id', meData.member.id),
+        supabase.from('week_fines').select('member_id, week_start, paid, marked_by').eq('member_id', meData.member.id),
+      ])
 
     setMembers(memberData ?? [])
     setCheckins(checkinData ?? [])
     setRestStatuses((restData as RestStatus[]) ?? [])
+    setArchivePhotos(archiveData ?? [])
+    setFines((fineData as FineRow[]) ?? [])
   }, [router])
 
   useEffect(() => {
@@ -59,6 +67,22 @@ export default function DashboardPage() {
   function photoCount(memberId: string, weekStart: string) {
     return checkins.filter((c) => c.member_id === memberId && c.week_start === weekStart).length
   }
+
+  // 내 주차별 사진 장수 (현재 checkins + 3개월 정리로 옮겨진 archive_photos)
+  const myPhotoCountByWeek = useMemo(() => {
+    const map: Record<string, number> = {}
+    if (!me) return map
+    for (const c of [...checkins, ...archivePhotos]) {
+      if (c.member_id !== me.id) continue
+      map[c.week_start] = (map[c.week_start] ?? 0) + 1
+    }
+    return map
+  }, [checkins, archivePhotos, me])
+
+  const myFines = useMemo(
+    () => Object.fromEntries(fines.map((f) => [f.week_start, f])) as Record<string, FineRow>,
+    [fines]
+  )
 
   const weeklyResults = members.map((m) => {
     const rest = restStatuses.find((r) => r.member_id === m.id) ?? null
@@ -123,6 +147,16 @@ export default function DashboardPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="rounded-xl border border-neutral-200 p-4">
+        <WeeklyHistory
+          joinedAt={me.created_at}
+          photoCountByWeek={myPhotoCountByWeek}
+          rest={myRest}
+          fines={myFines}
+          onChanged={loadData}
+        />
       </section>
     </main>
   )
