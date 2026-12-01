@@ -2,39 +2,32 @@ import { NextResponse } from 'next/server'
 import { isAdmin } from '@/lib/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 
-// 항상 전체 상태(short/long)를 함께 받아서 upsert 하는 방식.
-// 클라이언트에서 현재 상태를 기반으로 원하는 필드만 바꿔서 전체를 보내주면 됩니다.
-export async function PATCH(request: Request) {
+// 관리자 전용: 지난 주차를 '휴식'으로 지정/해제
+// body: { memberId, weekStart('YYYY-MM-DD' 월요일), rest: boolean }
+export async function POST(request: Request) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: '권한이 없어요.' }, { status: 403 })
   }
 
-  const {
-    memberId,
-    short_rest_week_start,
-    long_rest_active,
-    long_rest_effective_from,
-    long_rest_resume_from,
-  } = await request.json()
+  const { memberId, weekStart, rest } = await request.json()
 
-  if (!memberId) {
-    return NextResponse.json({ error: 'memberId가 필요해요.' }, { status: 400 })
+  if (!memberId || typeof rest !== 'boolean') {
+    return NextResponse.json({ error: 'memberId와 rest 값이 필요해요.' }, { status: 400 })
+  }
+  if (typeof weekStart !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    return NextResponse.json({ error: '주차 형식이 올바르지 않아요.' }, { status: 400 })
+  }
+  if (new Date(`${weekStart}T00:00:00Z`).getUTCDay() !== 1) {
+    return NextResponse.json({ error: '월요일 날짜만 사용할 수 있어요.' }, { status: 400 })
   }
 
   const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from('rest_status')
-    .update({
-      short_rest_week_start: short_rest_week_start ?? null,
-      long_rest_active: long_rest_active ?? false,
-      long_rest_effective_from: long_rest_effective_from ?? null,
-      long_rest_resume_from: long_rest_resume_from ?? null,
-    })
-    .eq('member_id', memberId)
-    .select()
-    .single()
+  const { error } = rest
+    ? await supabase
+        .from('rest_weeks')
+        .upsert({ member_id: memberId, week_start: weekStart }, { onConflict: 'member_id,week_start' })
+    : await supabase.from('rest_weeks').delete().eq('member_id', memberId).eq('week_start', weekStart)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  return NextResponse.json({ rest: data })
+  return NextResponse.json({ ok: true })
 }
