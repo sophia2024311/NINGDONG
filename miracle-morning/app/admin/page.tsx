@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import WeeklyHistory, { FineRow } from '@/components/WeeklyHistory'
 import { getMonday, addWeeks, getWeekResult, generateSummaryText, formatWeekLabel, WeekResult, RestInfo } from '@/lib/week'
-type Member = { id: string; name: string; phone_last4: string; is_active: boolean }
+type Member = { id: string; name: string; phone_last4: string; is_active: boolean; created_at: string }
 type Checkin = { member_id: string; week_start: string }
 type RestStatus = RestInfo & { member_id: string }
 type WeekPhoto = {
@@ -35,6 +36,8 @@ export default function AdminPage() {
   const [longRestTo, setLongRestTo] = useState('')
   const [checkins, setCheckins] = useState<Checkin[]>([])
   const [restStatuses, setRestStatuses] = useState<RestStatus[]>([])
+  const [archivePhotos, setArchivePhotos] = useState<Checkin[]>([])
+  const [fines, setFines] = useState<FineRow[]>([])
   const [weekOffset, setWeekOffset] = useState(0) // 0 = 이번주, 음수 = 지난주들
   const [copied, setCopied] = useState(false)
   const [showPhotos, setShowPhotos] = useState(false)
@@ -60,14 +63,18 @@ export default function AdminPage() {
     }
   }
   async function loadWeeklyData() {
-    const [{ data: checkinData }, { data: restData }] = await Promise.all([
+    const [{ data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }] = await Promise.all([
       supabase.from('checkins').select('member_id, week_start'),
       supabase
         .from('rest_status')
         .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
+      supabase.from('archive_photos').select('member_id, week_start'),
+      supabase.from('week_fines').select('member_id, week_start, paid, marked_by'),
     ])
     setCheckins(checkinData ?? [])
     setRestStatuses((restData as RestStatus[]) ?? [])
+    setArchivePhotos(archiveData ?? [])
+    setFines((fineData as FineRow[]) ?? [])
   }
   useEffect(() => {
     loadMembers()
@@ -257,6 +264,21 @@ export default function AdminPage() {
   function photoCount(memberId: string, weekStart: string) {
     return checkins.filter((c) => c.member_id === memberId && c.week_start === weekStart).length
   }
+  // 참여자별 주차별 사진 장수 / 벌금 기록 (주차별 기록 패널용)
+  function photoCountMapFor(memberId: string) {
+    const map: Record<string, number> = {}
+    for (const c of [...checkins, ...archivePhotos]) {
+      if (c.member_id !== memberId) continue
+      map[c.week_start] = (map[c.week_start] ?? 0) + 1
+    }
+    return map
+  }
+  function finesMapFor(memberId: string) {
+    return Object.fromEntries(
+      fines.filter((f) => f.member_id === memberId).map((f) => [f.week_start, f])
+    ) as Record<string, FineRow>
+  }
+
   const weeklyResults = members
     .filter((m) => m.is_active)
     .map((m) => {
@@ -496,6 +518,16 @@ export default function AdminPage() {
                     </button>
                   )}
                 </div>
+              )}
+              {m.is_active && !isEditing && (
+                <WeeklyHistory
+                  memberId={m.id}
+                  joinedAt={m.created_at}
+                  photoCountByWeek={photoCountMapFor(m.id)}
+                  rest={rest}
+                  fines={finesMapFor(m.id)}
+                  onChanged={loadWeeklyData}
+                />
               )}
               {isRestEditing && !isEditing && (
                 <div className="mt-3 space-y-3 border-t border-neutral-100 pt-3">
