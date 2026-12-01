@@ -11,7 +11,7 @@ export async function GET() {
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('members')
-    .select('id, name')
+    .select('id, name, created_at')
     .eq('id', memberId)
     .single()
 
