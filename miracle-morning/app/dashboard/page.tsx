@@ -22,6 +22,7 @@ export default function DashboardPage() {
   const [restStatuses, setRestStatuses] = useState<RestStatus[]>([])
   const [archivePhotos, setArchivePhotos] = useState<Checkin[]>([]) // 3개월 정리로 옮겨진 사진
   const [fines, setFines] = useState<FineRow[]>([])
+  const [myRestWeeks, setMyRestWeeks] = useState<string[]>([])
   const [copied, setCopied] = useState(false)
 
   const thisMonday = getMonday(new Date())
@@ -35,7 +36,7 @@ export default function DashboardPage() {
     const meData = await meRes.json()
     setMe(meData.member)
 
-    const [{ data: memberData }, { data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }] =
+    const [{ data: memberData }, { data: checkinData }, { data: restData }, { data: archiveData }, { data: fineData }, { data: restWeekData }] =
       await Promise.all([
         supabase.from('members_public').select('id, name'),
         supabase.from('checkins').select('member_id, week_start'),
@@ -44,6 +45,7 @@ export default function DashboardPage() {
           .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
         supabase.from('archive_photos').select('member_id, week_start').eq('member_id', meData.member.id),
         supabase.from('week_fines').select('member_id, week_start, paid, marked_by').eq('member_id', meData.member.id),
+        supabase.from('rest_weeks').select('week_start').eq('member_id', meData.member.id),
       ])
 
     setMembers(memberData ?? [])
@@ -51,6 +53,7 @@ export default function DashboardPage() {
     setRestStatuses((restData as RestStatus[]) ?? [])
     setArchivePhotos(archiveData ?? [])
     setFines((fineData as FineRow[]) ?? [])
+    setMyRestWeeks((restWeekData ?? []).map((r) => r.week_start))
   }, [router])
 
   useEffect(() => {
@@ -154,6 +157,7 @@ export default function DashboardPage() {
           joinedAt={me.created_at}
           photoCountByWeek={myPhotoCountByWeek}
           rest={myRest}
+          restWeeks={myRestWeeks}
           fines={myFines}
           onChanged={loadData}
         />
