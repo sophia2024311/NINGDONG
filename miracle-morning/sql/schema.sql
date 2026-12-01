@@ -75,6 +75,14 @@ create table week_fines (
   primary key (member_id, week_start)
 );
 
+-- 관리자가 지정한 '지난 주차 휴식' (휴동 신청 기록이 덮어써져도 남는 이력)
+create table rest_weeks (
+  member_id uuid references members(id) on delete cascade not null,
+  week_start date not null,
+  created_at timestamptz default now(),
+  primary key (member_id, week_start)
+);
+
 create table archive_log (
   id int primary key default 1,
   last_period_end date,
@@ -91,6 +99,7 @@ alter table rest_status enable row level security;
 alter table stats_archive enable row level security;
 alter table archive_photos enable row level security;
 alter table week_fines enable row level security;
+alter table rest_weeks enable row level security;
 
 create view members_public as
   select id, name, is_active from members where is_active = true;
@@ -101,6 +110,7 @@ create policy "누구나 휴식상태 조회" on rest_status for select using (t
 create policy "누구나 통계 조회" on stats_archive for select using (true);
 create policy "누구나 아카이브 사진 조회" on archive_photos for select using (true);
 create policy "누구나 벌금기록 조회" on week_fines for select using (true);
+create policy "누구나 휴식주차 조회" on rest_weeks for select using (true);
 -- 쓰기는 전부 service role(API 라우트)에서만 수행
 
 -- Storage: 대시보드에서 'checkins' 버킷을 Public으로 생성하세요.
