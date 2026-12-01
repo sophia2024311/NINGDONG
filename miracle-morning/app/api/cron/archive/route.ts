@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   }
 
   // 2. 전체 참여자 + 해당 기간 체크인/휴식상태 가져오기
-  const [{ data: members }, { data: checkins }, { data: restRows }] = await Promise.all([
+  const [{ data: members }, { data: checkins }, { data: restRows }, { data: restWeekRows }] = await Promise.all([
     supabase.from('members').select('id, name'),
     supabase
       .from('checkins')
@@ -44,6 +44,11 @@ export async function GET(request: Request) {
     supabase
       .from('rest_status')
       .select('member_id, short_rest_week_start, long_rest_active, long_rest_effective_from, long_rest_resume_from'),
+    supabase
+      .from('rest_weeks')
+      .select('member_id, week_start')
+      .gte('week_start', periodStart)
+      .lte('week_start', periodEnd),
   ])
 
   if (!members) return NextResponse.json({ error: '참여자 조회 실패' }, { status: 500 })
@@ -56,7 +61,8 @@ export async function GET(request: Request) {
       photoCountByWeek[c.week_start] = (photoCountByWeek[c.week_start] ?? 0) + 1
     }
     const myRest = (restRows ?? []).find((r) => r.member_id === m.id) ?? null
-    const stats = calcMemberPeriodStats(m.id, m.name, photoCountByWeek, myRest, periodStart, periodEnd)
+    const myForcedRest = (restWeekRows ?? []).filter((r) => r.member_id === m.id).map((r) => r.week_start)
+    const stats = calcMemberPeriodStats(m.id, m.name, photoCountByWeek, myRest, periodStart, periodEnd, myForcedRest)
     return {
       member_id: stats.memberId,
       member_name: stats.memberName,
